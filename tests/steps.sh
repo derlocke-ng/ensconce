@@ -20,6 +20,8 @@ check() { local what="$1"; shift; if "$@"; then ok "$what"; else bad "$what"; fi
 # ── stubs ───────────────────────────────────────────────────────────────────
 STUB="$WORK/stub"
 mkdir -p "$STUB"
+# a kiwi installed on this computer would answer in place of the stub
+PATH="$(tr ':' '\n' <<< "$PATH" | while read -r d; do [[ -x $d/kiwi ]] || echo "$d"; done | paste -sd:)"
 export CALLS="$WORK/calls.log" FAKE_ENV="$WORK/manager.env"
 
 # A user manager that keeps its mask where systemd does; FAKE_MANAGER=0 is
@@ -220,6 +222,35 @@ check "local only, keep: backed up"         grep -qx "Host local" "$HOME"/.ssh/c
 check "local only, keep: linked"            [ -L "$HOME/.ssh/config" ]
 check "local only, keep: link waits for sync" [ ! -e "$HOME/.ssh/config" ]
 check "local only, keep: says so"           out_has 'once Nextcloud has synced'
+
+# mv or ln that fails (a disk gone read-only or full): the config stays what it was
+broken() { # command: a stub of it that fails for ~/.ssh/config, until `whole`
+    cat > "$STUB/$1" << EOF
+#!/usr/bin/env bash
+[[ "\$*" == *".ssh/"*config* ]] && { echo "$1: Read-only file system" >&2; exit 1; }
+exec "$(command -v "$1")" "\$@"
+EOF
+    chmod +x "$STUB/$1"; hash -r
+}
+whole() { rm -f "$STUB/$1"; hash -r; }
+for answer in y n; do
+    for tool in mv ln; do
+        fresh_home; ssh_settings
+        mkdir -p "$HOME/.ssh"; echo "Host local" > "$HOME/.ssh/config"
+        broken $tool; run_step ssh < <(printf 'y\n%s\n' $answer); whole $tool
+        check "$tool fails, move=$answer: the step fails"    [ "$rc" != 0 ]
+        check "$tool fails, move=$answer: no link"           [ ! -L "$HOME/.ssh/config" ]
+        check "$tool fails, move=$answer: the config stays"  grep -qx "Host local" "$HOME/.ssh/config"
+        check "$tool fails, move=$answer: nothing to sync"   [ ! -e "$HOME/.ssh/.sshsynched/config" ]
+        check "$tool fails, move=$answer: says so"           out_has 'Could not'
+    done
+done
+fresh_home; ssh_settings
+mkdir -p "$HOME/.ssh/.sshsynched"
+echo "Host synced" > "$HOME/.ssh/.sshsynched/config"; echo "Host local" > "$HOME/.ssh/config"
+broken mv; run_step ssh < /dev/null; whole mv
+check "backup fails: the config stays"      grep -qx "Host local" "$HOME/.ssh/config"
+check "backup fails: the step fails"        [ "$rc" != 0 ]
 
 fresh_home; ssh_settings; : > "$WORK/cfg/nextcloud/folders.list"
 run_step ssh < /dev/null
