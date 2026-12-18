@@ -58,8 +58,20 @@ _ssh_check_synced() {
     log_warn "  add it to folders.list, e.g.  $rel|/ssh  — or the config never arrives"
 }
 
+# The link in place of what was there before; the last copy of that ($3, where
+# it was moved to) goes back when the link cannot be made
+_ssh_set_link() {
+    local rel="$1" link="$2" moved="${3:-}"
+    run_cmd ln -sfn "$rel" "$link" && return 0
+    log_error "Could not link ~/.ssh/config"
+    if [[ -n "$moved" && ! -e "$link" && ! -L "$link" ]]; then
+        run_cmd mv "$moved" "$link" && log_info "~/.ssh/config is back as it was"
+    fi
+    return 1
+}
+
 _ssh_link_config() {
-    local synced link="$HOME/.ssh/config" target rel
+    local synced link="$HOME/.ssh/config" target rel moved=""
     synced=$(home_path "$SSH_SYNCED_DIR")
     target="$synced/config"
     # Relative, so the link means the same on a machine with another user name
@@ -73,29 +85,37 @@ _ssh_link_config() {
         log_info "Already linked: ~/.ssh/config → $rel"
     elif [[ -L "$link" && "$(readlink -m "$link")" == "$(readlink -m "$target")" ]]; then
         log_info "Making ~/.ssh/config a relative link (same target)"
-        run_cmd ln -sfn "$rel" "$link"
+        _ssh_set_link "$rel" "$link" || return 1
     elif [[ -L "$link" ]]; then
         log_info "Replacing link ~/.ssh/config → $(readlink "$link")"
-        run_cmd ln -sfn "$rel" "$link"
+        _ssh_set_link "$rel" "$link" || return 1
     elif [[ -e "$link" ]]; then
         if [[ -f "$target" ]] && cmp -s "$link" "$target"; then
             log_info "~/.ssh/config is identical to the synced one, replacing it with the link"
         elif [[ -f "$target" ]]; then
-            _ssh_backup "$link"
+            _ssh_backup "$link" || return 1
+            moved="$_SSH_BACKUP"
         else
             # Nothing synced yet: this machine's config could be the one that syncs
             log_info "~/.ssh/config exists, and the synced folder has no config (yet)"
             log_info "  If the server already has one, Nextcloud keeps both as a conflict copy."
             if confirm "Move your ~/.ssh/config into the synced folder, so it syncs to your other machines?" "n"; then
-                run_cmd mv "$link" "$target"
+                if ! run_cmd mv "$link" "$target"; then
+                    # mv copies to another disk: no half file may stay and sync
+                    [[ -f "$link" ]] && run_cmd rm -f "$target"
+                    log_error "Could not move ~/.ssh/config into $(home_relative "$synced")/: it stays as it is"
+                    return 1
+                fi
+                moved="$target"
                 log_success "Moved ~/.ssh/config into $(home_relative "$synced")/"
             else
-                _ssh_backup "$link"
+                _ssh_backup "$link" || return 1
+                moved="$_SSH_BACKUP"
             fi
         fi
-        run_cmd ln -sfn "$rel" "$link"
+        _ssh_set_link "$rel" "$link" "$moved" || return 1
     else
-        run_cmd ln -s "$rel" "$link"
+        _ssh_set_link "$rel" "$link" || return 1
     fi
 
     if [[ -f "$target" ]]; then
@@ -108,11 +128,15 @@ _ssh_link_config() {
     fi
 }
 
+_SSH_BACKUP=""      # where the last backup went
+
 _ssh_backup() {
-    local f="$1" bak
-    bak="$f.ensconce-$(date +%Y%m%d_%H%M%S)"
-    log_info "Backing up the local ~/.ssh/config to $(basename "$bak")"
-    run_cmd mv "$f" "$bak"
+    local f="$1"
+    _SSH_BACKUP="$f.ensconce-$(date +%Y%m%d_%H%M%S)"
+    log_info "Backing up the local ~/.ssh/config to $(basename "$_SSH_BACKUP")"
+    run_cmd mv "$f" "$_SSH_BACKUP" && return 0
+    log_error "Could not back up ~/.ssh/config: it stays as it is"
+    return 1
 }
 
 _ssh_control_dir() {
