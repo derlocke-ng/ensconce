@@ -4,6 +4,12 @@ Releases of ensconce. The newest is on top; kiwi.manifest's VERSION, the
 version in ensconce.sh and the app's `__version__` are the same as its
 heading (tests/check-version.sh).
 
+## 2.7.1 — 2026-12-22
+
+The same as 2.7.0, which has no page on GitHub: `pyproject.toml` still named
+the version before it, and the release check refused it.
+`tests/check-version.sh` compares that file as well now.
+
 ## 2.7.0 — 2026-12-22
 
 **A restore says what happened, and a failed SSH step loses nothing.**

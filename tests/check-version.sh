@@ -22,6 +22,8 @@ app="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/ensconce/__init__.py | head -
 log="$(grep -m1 -oE '^## [0-9]+(\.[0-9]+)*' CHANGELOG.md | cut -c4-)"
 [[ $script == "$man" ]] || bad "ensconce.sh says ${script:-nothing}, kiwi.manifest says $man"
 [[ $app == "$man" ]]    || bad "src/ensconce/__init__.py says ${app:-nothing}, kiwi.manifest says $man"
+py="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
+[[ $py == "$man" ]]     || bad "pyproject.toml says ${py:-nothing}, kiwi.manifest says $man"
 [[ $log == "$man" ]]    || bad "the newest CHANGELOG.md section is ${log:-missing}, kiwi.manifest says $man"
 
 for f in ensconce.sh install.sh dconf-backup.sh bin/* tests/*.sh tools/*.sh; do
