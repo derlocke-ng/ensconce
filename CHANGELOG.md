@@ -4,7 +4,7 @@ Releases of ensconce. The newest is on top; kiwi.manifest's VERSION, the
 version in ensconce.sh and the app's `__version__` are the same as its
 heading (tests/check-version.sh).
 
-## 2.7.2 — unreleased
+## 2.7.2 — 2026-12-22
 
 - **Pictures** in Kiwi Apps, on the app's page. Those in the documentation are
   new, in dark mode.
