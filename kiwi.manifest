@@ -1,7 +1,7 @@
 # kiwi.manifest — app metadata for the kiwi updater
 NAME=ensconce
 DESCRIPTION=Post-installation setup for Bluefin-DX from plain list files, and an app that exports a computer's setup into a shared folder and restores it on another
-VERSION=2.7.1
+VERSION=2.7.2
 AUTHOR=derlocke-ng
 HOMEPAGE=https://github.com/derlocke-ng/ensconce
 LICENSE=GPL-3.0-or-later
@@ -14,6 +14,7 @@ TAGS=setup provisioning postinstall backup restore export migrate nextcloud blue
 SCOPES=user
 
 ICON=data/ensconce.svg
+SCREENSHOTS=docs/images/ensconce-exports.png docs/images/ensconce-restore.png docs/images/ensconce-export.png docs/images/ensconce-details.png
 ABOUT=README.md
 DEPENDS=git
 
