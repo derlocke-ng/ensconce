@@ -17,6 +17,8 @@ _kiwi_bootstrap() {
         recommended) what="user + system scope: one password now, passwordless updates after" ;;
         manual)      what="user + system scope, every system change asks for your password"
                      args=(--with-system=manual) ;;
+        timer)       what="user + system scope, updated by a timer of root's: for machines without a login"
+                     args=(--with-system=timer) ;;
         minimal)     what="user scope only, never root — enough for user-only apps"
                      args=(--minimal) ;;
     esac
@@ -59,8 +61,8 @@ step_kiwi() {
     done < <(read_list_file "$CONFIG_DIR/kiwi-apps.list")
 
     case "${KIWI_INSTALL:-}" in
-        ""|recommended|manual|minimal) ;;
-        *) log_error "KIWI_INSTALL='$KIWI_INSTALL' — expected recommended, manual, minimal or empty"
+        ""|recommended|manual|timer|minimal) ;;
+        *) log_error "KIWI_INSTALL='$KIWI_INSTALL' — expected recommended, manual, timer, minimal or empty"
            return 1 ;;
     esac
 
@@ -99,11 +101,33 @@ step_kiwi() {
         done < <("$kiwi" list --porcelain --no-sync 2>/dev/null | awk -F'\t' '{print $1 "|" $4}')
     fi
 
-    local todo=()
+    # How they were installed on the computer this config comes from
+    local -A pin=() scope=() source=()
+    local line kv
+    while IFS= read -r line; do
+        name=""
+        for kv in $line; do
+            case "$kv" in
+                app=*)    name="${kv#*=}" ;;
+                pin=*)    [[ "${kv#*=}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] && pin["$name"]="${kv#*=}" ;;
+                scope=user|scope=system) scope["$name"]="${kv#*=}" ;;
+                source=https://*) source["$name"]="${kv#*=}" ;;
+            esac
+        done
+    done < <(read_list_file "$CONFIG_DIR/kiwi-details.list" | grep '^app=[A-Za-z0-9]')
+
+    local todo=() incomplete=0
     log_info "kiwi apps:"
     for app in "${apps[@]}"; do
         if [[ "${status[$app]:-}" == installed ]]; then
             echo "  - $app (installed)"
+        elif [[ -n "${source[$app]:-}" && -z "${status[$app]:-}" ]]; then
+            # whose installer runs here is not for a config from another
+            # computer to decide
+            echo "  - $app (in no catalog here)"
+            log_warn "  $app came from ${source[$app]}. If you trust that repository:"
+            log_warn "    kiwi add ${source[$app]} && kiwi install $app"
+            incomplete=1
         else
             echo "  - $app"
             todo+=("$app")
@@ -112,6 +136,7 @@ step_kiwi() {
     echo ""
 
     if [[ ${#todo[@]} -eq 0 ]]; then
+        (( incomplete )) && return 1
         log_success "All kiwi apps are installed"
         return 0
     fi
@@ -123,9 +148,27 @@ step_kiwi() {
 
     # An app with a root half asks for a password here (or not, on a
     # recommended install); kiwi says which and why before it does
-    if ! run_cmd "${kiwi:-kiwi}" install "${todo[@]}"; then
+    # A pin before the install, so that the pinned version is the one that is
+    # installed; an app of which only one part was installed, only that part.
+    local both=() user=() system=() rc=0
+    for app in "${todo[@]}"; do
+        if [[ -n "${pin[$app]:-}" ]]; then
+            run_cmd "${kiwi:-kiwi}" pin "$app" "${pin[$app]}" ||
+                { log_warn "could not pin $app to ${pin[$app]}, so it is not installed"; rc=1; continue; }
+        fi
+        case "${scope[$app]:-}" in
+            user)   user+=("$app") ;;
+            system) system+=("$app") ;;
+            *)      both+=("$app") ;;
+        esac
+    done
+    [[ ${#both[@]} -eq 0 ]]   || run_cmd "${kiwi:-kiwi}" install "${both[@]}" || rc=1
+    [[ ${#user[@]} -eq 0 ]]   || run_cmd "${kiwi:-kiwi}" install --user "${user[@]}" || rc=1
+    [[ ${#system[@]} -eq 0 ]] || run_cmd "${kiwi:-kiwi}" install --system "${system[@]}" || rc=1
+    if (( rc )); then
         log_warn "kiwi reported a problem with at least one app — see above; 'kiwi doctor' helps"
         return 1
     fi
+    (( incomplete )) && return 1
     log_success "kiwi apps installed — kiwi keeps them updated from now on"
 }

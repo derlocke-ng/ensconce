@@ -193,3 +193,56 @@ def test_parts_match_the_steps() -> None:
     text = (cli.SCRIPT.parent / "lib" / "export.sh").read_text()
     names = text.split("EXPORT_PART_NAMES=(", 1)[1].split(")", 1)[0].split()
     assert names == [p.key for p in exports.PARTS] or set(names) == {p.key for p in exports.PARTS}
+
+
+def test_an_export_still_arriving_is_not_complete(tmp_path: Path) -> None:
+    d = make(tmp_path, "desk", "2026-01-01_100000", **{"kiwi-apps.list": "syncman\n"})
+    (d / exports.INFO_FILE).write_text("HOST=desk\nFILE=8 kiwi-apps.list\nFILE=5 certs/my ca.pem\n")
+    assert exports.missing_files(d) == ["certs/my ca.pem"]
+    (d / "certs").mkdir()
+    (d / "certs" / "my ca.pem").write_text("12")
+    assert exports.missing_files(d) == ["certs/my ca.pem"]  # there, but not whole
+    (d / "certs" / "my ca.pem").write_text("12345")
+    assert exports.missing_files(d) == []
+    (d / exports.INFO_FILE).write_text("HOST=desk\n")  # before 2.7.0
+    assert exports.missing_files(d) == []
+
+
+def test_the_old_config_stays_until_the_new_one_is_there(tmp_path: Path, monkeypatch) -> None:
+    src = make(tmp_path, "desk", "2026-01-01_100000", **{"packages.list": "new\n"})
+    dst = tmp_path / "config"
+    dst.mkdir()
+    (dst / "packages.list").write_text("old\n")
+    real = os.replace
+
+    def fails(a, b):
+        if Path(b) == dst and Path(a).name.endswith(".new"):
+            raise OSError("no space")
+        return real(a, b)
+
+    monkeypatch.setattr(exports.os, "replace", fails)
+    with pytest.raises(OSError):
+        exports.copy_as_config(src, dst)
+    assert (dst / "packages.list").read_text() == "old\n"
+    monkeypatch.setattr(exports.os, "replace", real)
+    exports.copy_as_config(src, dst)
+    assert (dst / "packages.list").read_text() == "new\n"
+    assert not list(tmp_path.glob(".config.*"))
+
+
+def test_a_config_without_settings_is_backed_up(tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "settings.json").write_text("{}")  # the app's own: no config
+    assert exports.backup_config(config, tmp_path / "state") is None
+    (config / "packages.list").write_text("mine\n")
+    kept = exports.backup_config(config, tmp_path / "state")
+    assert kept is not None and (kept / "packages.list").read_text() == "mine\n"
+
+
+def test_failed_steps_are_read_from_the_state(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert cli.failed_steps(["ssh", "kiwi"]) == []
+    (tmp_path / "ensconce").mkdir()
+    (tmp_path / "ensconce" / "failed").write_text("kiwi\ngdm\n")
+    assert cli.failed_steps(["ssh", "kiwi"]) == ["kiwi"]

@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-ENSCONCE_VERSION="2.6.1"
+ENSCONCE_VERSION="2.7.0"
 
 # Resolve through symlinks: an installed copy lives in <prefix>/share/ensconce
 # with <prefix>/bin/ensconce pointing at it, and lib/ + steps/ have to be found
@@ -506,7 +506,7 @@ main() {
 
     # ── Run steps ──
 
-    local step_no=0 step_total=0
+    local step_no=0 step_total=0 failed=()
     for step_name in "${ALL_STEPS[@]}"; do
         is_step_done "$step_name" && [[ ${#ONLY_STEPS[@]} -eq 0 ]] && continue
         should_run_step "$step_name" && step_total=$((step_total + 1))
@@ -543,22 +543,34 @@ main() {
             42)
                 # Step signalled "reboot required"
                 mark_step_done "$step_name"
+                if [[ "$DRY_RUN" == "true" ]]; then
+                    log_info "(a real run stops here for a reboot, and goes on after it)"
+                    continue
+                fi
                 log_warn "Reboot required to continue. Run the script again after reboot."
-                exit 0
+                [[ ${#failed[@]} -gt 0 ]] && log_warn "Failed so far: ${failed[*]}"
+                exit 3      # neither done nor failed
                 ;;
             *)
                 log_warn "Step '$step_name' had issues (exit code: $step_rc)"
+                failed+=("$step_name")
+                mark_step_failed "$step_name"
                 if ! confirm "Continue with remaining steps?"; then
                     exit 1
                 fi
-                # Mark done anyway so we don't loop on a broken step
-                mark_step_done "$step_name"
                 ;;
         esac
     done
 
     # ── Done ──
 
+    if [[ ${#failed[@]} -gt 0 ]]; then
+        log_section "Finished, but not complete"
+        log_error "Failed: ${failed[*]} — see above"
+        log_info "The next run tries them again (--skip $(IFS=,; echo "${failed[*]}") leaves them out)."
+        [[ -n "$LOG_FILE" && -f "$LOG_FILE" ]] && log_info "Full log: $LOG_FILE"
+        exit 1
+    fi
     log_section "Setup Complete!"
     show_progress_status
     echo ""

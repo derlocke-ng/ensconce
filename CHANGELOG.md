@@ -4,6 +4,33 @@ Releases of ensconce. The newest is on top; kiwi.manifest's VERSION, the
 version in ensconce.sh and the app's `__version__` are the same as its
 heading (tests/check-version.sh).
 
+## 2.7.0 — unreleased
+
+**A restore says what happened, and a failed SSH step loses nothing.**
+
+- **SSH:** when `~/.ssh/config` could not be moved or linked (a full or
+  read-only disk), the step went on and left a dangling link. The config now
+  stays what it was, and the step fails.
+- **A step that failed is not "done".** The run goes on with the steps after
+  it, names the failed ones at the end and ends with an error; `--status` and
+  the app show them, and the next run tries them again. Before, they were
+  marked as done, and the app said "Restored 5 parts". A run that stops for a
+  reboot ends with exit code 3.
+- `--dry-run` and `--only` no longer use up the note that setup goes on after
+  a reboot, and a dry run writes none.
+- **Export This Computer First** exports the parts that are about to change,
+  whatever the last export had chosen.
+- **An export that is still being synced** is recognised: every export lists
+  its files with their sizes, and Restore stays off until all are there.
+- **Use as Setup Config** keeps the old config until the new one is in place,
+  and backs up a config without a `settings.sh` too.
+- **kiwi apps** come back as they were: pinned to the same version, only the
+  part (user or system) that was installed, and kiwi-updater in timer mode if
+  it was. An app from no catalog is named with its address, not installed. An
+  export in which kiwi did not answer fails instead of saying "no apps".
+- The Restore dialog says **Components** and **Preview**.
+- Releases are signed. kiwi checks every later release against the same key.
+
 ## 2.6.1 — 2026-11-20
 
 - **The update to 2.6.0 failed while installing the app:** `install.sh`

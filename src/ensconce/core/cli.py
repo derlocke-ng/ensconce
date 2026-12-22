@@ -61,6 +61,18 @@ def is_step_line(line: str) -> bool:
     return line.startswith("==> Step ")
 
 
+REBOOT = 3  # ensconce.sh's exit code: it stopped for a reboot, and goes on after it
+
+
+def failed_steps(among: list[str]) -> list[str]:
+    """Which of these steps failed when they last ran (lib/progress.sh)."""
+    try:
+        failed = (state_dir() / "failed").read_text().split()
+    except OSError:
+        return []
+    return [s for s in among if s in failed]
+
+
 def config_dir() -> Path | None:
     """The config ensconce uses now (`ensconce --config-dir`)."""
     if not available():

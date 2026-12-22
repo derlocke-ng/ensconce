@@ -40,7 +40,9 @@ back to its window, when a computer's subfolder appears, and when you click
 Refresh.
 
 An export is written into a hidden folder first and renamed once it is
-complete. Another computer never lists half an export.
+complete. A sync client may still deliver its files one by one, so each export
+lists its files with their sizes. Until all of them are there, the export's
+page says "Not Complete Yet" and Restore is off.
 
 **Some parts can be private.** The CA certificates, the Nextcloud folders
 (your server's address and the folders it syncs) and the SSH setup are marked
@@ -86,11 +88,11 @@ From here you can:
 ensconce step, as `ensconce --only <steps>` would. What the computer has
 already is left as it is: an installed Flatpak is not installed again.
 
-![The restore dialog: parts to apply, export first, dry run](images/ensconce-restore.png)
+![The restore dialog: parts to apply, export first, preview](images/ensconce-restore.png)
 
 - **Export This Computer First** exports this computer before anything
   changes, so you can go back to how it was. It is on unless you turn it off.
-- **Dry Run** applies nothing. The output shows what each step would do.
+- **Preview** applies nothing. The output shows what each step would do.
 
 Parts marked "asks for your password" change the system: package
 repositories, layered packages, CA certificates, the login screen, kernel

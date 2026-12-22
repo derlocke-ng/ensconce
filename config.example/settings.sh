@@ -56,6 +56,8 @@ SSH_AGENT=""
 # Installs kiwi-updater if it is missing, then the apps in kiwi-apps.list:
 #   recommended  user + system scope: one password now, passwordless updates
 #   manual       user + system scope, every system change asks for a password
+#   timer        user + system scope, updated by root's own timer: for a
+#                machine where nobody is logged in
 #   minimal      user scope only, never root (enough for user-only apps)
 #   (empty)      don't install kiwi-updater
 KIWI_INSTALL=""
