@@ -152,9 +152,17 @@ if it is missing, through its own `get-kiwi.sh`:
 |---|---|
 | `recommended` | user + system scope: one password now, passwordless updates after |
 | `manual` | the same, but every system change asks for your password |
+| `timer` | user + system scope, updated by a timer of root's: for a machine where nobody is logged in |
 | `minimal` | user scope only, never root (enough for user-only apps) |
 
 Then it installs every app in `kiwi-apps.list` that is not installed yet.
+
+An export also writes `kiwi-details.list`: the version an app is pinned to,
+the only part (user or system) that is installed of an app with two, and the
+repository of an app that comes from no catalog. The step pins an app before it
+installs it, and installs only that part. It does not add repositories: for an
+app that no catalog on this computer lists, it prints the two commands and
+counts as failed.
 Put `ensconce` itself in that list, and a copy run from a clone hands over to a
 kiwi-managed one that kiwi keeps updated.
 

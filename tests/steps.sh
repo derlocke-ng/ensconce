@@ -332,6 +332,22 @@ check "dry run: no fetch"                   bash -c "! grep -q '^curl' '$CALLS' 
 check "dry run: shows the bootstrap"        out_has "Would run: curl -fsSL"
 check "dry run: shows the apps"             out_has "Would run: kiwi install ensconce syncman kiwi-fox"
 
+# how the apps were installed on the computer the config comes from
+fresh_home; mkdir -p "$HOME/.local/bin"; cp "$KIWI_STUB" "$HOME/.local/bin/kiwi"
+printf '%s\n' syncman kiwi-killswitch own-tool > "$WORK/cfg/kiwi-apps.list"
+printf '%s\n' '# comment' 'app=syncman pin=v0.6.0' 'app=kiwi-killswitch scope=user' \
+    'app=own-tool source=https://git.example/me/own-tool.git' > "$WORK/cfg/kiwi-details.list"
+run_step kiwi < /dev/null
+check "details: pinned before it is installed" \
+    [ "$(grep -nE 'kiwi (pin syncman v0.6.0|install syncman)$' "$CALLS" | cut -d: -f2 | paste -sd,)" = "kiwi pin syncman v0.6.0,kiwi install syncman" ]
+check "details: only the part that was installed" calls_has "kiwi install --user kiwi-killswitch"
+check "details: an app of no catalog is not added by itself" bash -c "! grep -qE 'kiwi (add|install .*own-tool)' '$CALLS'"
+check "details: and the step says so, and fails" bash -c "[ '$rc' = 1 ] && grep -qF 'kiwi add https://git.example/me/own-tool.git' '$WORK/out'"
+
+fresh_home; kiwi_apps; setting KIWI_INSTALL timer
+run_step kiwi < /dev/null
+check "KIWI_INSTALL=timer: get-kiwi args"   calls_has "get-kiwi --with-system=timer"
+
 fresh_home; setting KIWI_INSTALL sometimes
 run_step kiwi < /dev/null
 check "unknown KIWI_INSTALL: fails"         [ "$rc" = 1 ]
@@ -478,6 +494,13 @@ check "export: installed apps listed"       grep -qx ensconce "$L"
 check "export: pin kept as a comment"       grep -q '^kiwi-fox .*pinned to v0.1.3' "$L"
 check "export: not-installed left out"      bash -c "! grep -q '^syncman' '$L'"
 check "export: kiwi-updater left out"       bash -c "! grep -q '^kiwi-updater' '$L'"
+check "export: the pin is a value, too"     grep -qx 'app=kiwi-fox pin=v0.1.3' "$WORK/export/kiwi-details.list"
+echo timer > "$WORK/kiwi-mode"
+KIWI_MODE_FILE="$WORK/kiwi-mode" run_export _export_kiwi _export_settings
+check "export: timer mode"                  grep -qx 'KIWI_INSTALL="timer"' "$S"
+printf '#!/usr/bin/env bash\necho broken >&2; exit 1\n' > "$HOME/.local/bin/kiwi"
+run_export _export_kiwi _export_settings
+check "export: a kiwi that does not answer is not 'no apps'" [ ! -e "$L" ]
 
 fresh_home
 printf '%s\n' "Host a" "  ControlPath=none" "Host b" "  controlpath /run/user/1000/cm-%C" > "$WORK/cfg/sshconf"

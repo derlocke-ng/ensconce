@@ -136,6 +136,17 @@ class Details:
         about.add(folder)
         page.add(about)
 
+        missing = exports.missing_files(export.path)
+        if missing:
+            n = len(missing)
+            warn = Adw.PreferencesGroup(
+                title="Not Complete Yet",
+                description=f"{n} file{'s are' if n != 1 else ' is'} missing or not whole, for example "
+                f"{_esc(missing[0])}. Your sync client may still be fetching them. "
+                "Open this export again when it is done.",
+            )
+            page.add(warn)
+
         inside = Adw.PreferencesGroup(title="What Is in It")
         if not contents:
             inside.set_description("Nothing but settings.sh: this export would change nothing.")
@@ -157,7 +168,8 @@ class Details:
         use.set_tooltip_text("Make this export the config the ensconce command uses")
         use.connect("clicked", self._on_use)
         restore = _button("Restore…", "suggested-action")
-        restore.set_sensitive(bool(contents))
+        restore.set_sensitive(bool(contents) and not missing)
+        use.set_sensitive(not missing)
         restore.connect("clicked", self._on_restore)
         self.contents = contents
         self.dialog = _shell(export.host, export.when, 720, page, [delete, use, restore])
@@ -216,7 +228,7 @@ class Restore:
         page = Adw.PreferencesPage()
 
         group = Adw.PreferencesGroup(
-            title="What to Apply",
+            title="Components",
             description="Each part is applied by its ensconce step. "
             "What this computer has already is left as it is.",
         )
@@ -233,13 +245,14 @@ class Restore:
         before = Adw.PreferencesGroup(title="Before")
         self.first = Adw.SwitchRow(
             title="Export This Computer First",
-            subtitle="so you can go back to how it is now",
+            subtitle="everything chosen above is in that export. It brings back settings and "
+            "lists; what the restore installs stays installed",
             active=window.settings["export_first"],
         )
         self.first.connect(
             "notify::active", lambda r, *_a: window.settings.set("export_first", r.get_active())
         )
-        self.dry = Adw.SwitchRow(title="Dry Run", subtitle="only show in the output what would change")
+        self.dry = Adw.SwitchRow(title="Preview", subtitle="only show in the output what would change")
         self.dry.connect("notify::active", lambda *_a: self._check())
         before.add(self.first)
         before.add(self.dry)
@@ -254,7 +267,7 @@ class Restore:
 
     def _check(self) -> None:
         self.go.set_sensitive(any(r.get_active() for r in self.switches.values()))
-        self.go.set_label("Try" if self.dry.get_active() else "Restore")
+        self.go.set_label("Preview" if self.dry.get_active() else "Restore")
         self.first.set_sensitive(not self.dry.get_active())
 
     def _on_go(self, *_a) -> None:

@@ -62,6 +62,15 @@ use only after one. Run `ensconce` again after the restart, and it continues
 with the next step that is not done. `--status` shows where it stands, and `--reset` starts over.
 A `--dry-run` records no progress.
 
+A step that fails is named at the end, shown by `--status`, and tried again
+by the next run. Leave a step out with `--skip`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | every step that ran succeeded |
+| 1 | a step failed, or the run could not start |
+| 3 | the run stopped for a reboot; run ensconce again after it |
+
 ## Staying awake
 
 A stock Bluefin desktop suspends after about 15 minutes without input, and

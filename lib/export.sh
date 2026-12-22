@@ -639,7 +639,9 @@ _export_kiwi() {
 
     # How kiwi-updater was installed, from what each mode leaves behind
     KIWI_INSTALL_EXPORTED=""
-    if [[ -x /usr/local/libexec/kiwi-system-update ]]; then
+    if [[ "$(cat "${KIWI_MODE_FILE:-/etc/kiwi-updater/mode}" 2>/dev/null)" == timer ]]; then
+        KIWI_INSTALL_EXPORTED="timer"
+    elif [[ -x /usr/local/libexec/kiwi-system-update ]]; then
         KIWI_INSTALL_EXPORTED="recommended"
     elif [[ -x /usr/local/bin/kiwi ]]; then
         KIWI_INSTALL_EXPORTED="manual"
@@ -654,19 +656,47 @@ _export_kiwi() {
         return 0
     fi
 
-    # Porcelain: name (1), status (4), pinned ref (14). Fields can be empty, so
-    # awk splits them rather than `read` (tab is IFS whitespace and collapses).
-    local n=0 name st pin
-    while IFS='|' read -r name st pin; do
+    # Asked once, and believed only if kiwi answered: a list that could not be
+    # read was exported as "no kiwi apps installed".
+    local listing
+    if ! listing=$("$kiwi" list --porcelain --no-sync 2>/dev/null); then
+        rm -f "$out"
+        EXPORT_FAILED+=(kiwi)
+        log_error "kiwi-apps.list: 'kiwi list' failed, so this export has no kiwi apps in it"
+        return 1
+    fi
+
+    # The version it is pinned to, the parts that are installed (of an app with
+    # a user and a root part maybe one), and where it comes from, in a file of
+    # their own: kiwi-apps.list stays a plain list of names, which older
+    # versions of ensconce read as well.
+    local more="$EXPORT_DIR/kiwi-details.list"
+    {
+        _hdr "How the apps in kiwi-apps.list were installed, one key=value line per app" \
+             "Read by the kiwi step. pin: the version it stays on. scope: the only part installed." \
+             "source: its repository, when it comes from no catalog."
+        echo ""
+    } > "$more"
+
+    # Porcelain: name (1), scopes (2), status (4), URL (6), installed parts
+    # (13), pinned ref (14), origin (16). Fields can be empty, so awk splits
+    # them rather than `read` (tab is IFS whitespace and collapses).
+    local n=0 name st pin scopes url inst origin line
+    while IFS='|' read -r name st pin scopes url inst origin; do
         [[ -z "$name" || "$name" == kiwi-updater ]] && continue
-        [[ "$st" == installed || "$st" == partial ]] || continue
+        [[ "$st" == installed || "$st" == partial || "$st" == update-available || "$st" == unreachable ]] || continue
+        line=""
+        [[ -n "$pin" ]] && line+=" pin=$pin"
+        [[ "$scopes" == *" "* && -n "$inst" && "$inst" != *" "* ]] && line+=" scope=$inst"
+        [[ "$origin" == "your list" || "$origin" == "system list" ]] && line+=" source=$url"
+        [[ -n "$line" ]] && echo "app=$name$line" >> "$more"
         if [[ -n "$pin" ]]; then
             echo "$name   # pinned to $pin here — kiwi pin $name $pin" >> "$out"
         else
             echo "$name" >> "$out"
         fi
         n=$((n + 1))
-    done < <("$kiwi" list --porcelain --no-sync 2>/dev/null | awk -F'\t' '{print $1 "|" $4 "|" $14}')
+    done < <(awk -F'\t' '{print $1 "|" $4 "|" $14 "|" $2 "|" $6 "|" $13 "|" $16}' <<< "$listing")
 
     [[ $n -eq 0 ]] && echo "# (no kiwi apps installed)" >> "$out"
     log_success "kiwi-apps.list: $n app(s), KIWI_INSTALL=${KIWI_INSTALL_EXPORTED:-<empty>}"
@@ -700,7 +730,7 @@ SSH_SYNCED_DIR="${SSH_SYNCED_DIR_EXPORTED:-}"
 SSH_CONTROL_DIR="${SSH_CONTROL_DIR_EXPORTED:-}"
 SSH_AGENT="${SSH_AGENT_EXPORTED:-}"            # bitwarden | gnome | empty
 
-# kiwi-updater (step: kiwi): recommended | manual | minimal | empty
+# kiwi-updater (step: kiwi): recommended | manual | timer | minimal | empty
 KIWI_INSTALL="${KIWI_INSTALL_EXPORTED:-}"
 SETTINGSEOF
     log_success "settings.sh: NEXTCLOUD_SERVER=${NEXTCLOUD_SERVER_EXPORTED:-<empty>}, Flatpak languages, sleep, SSH and kiwi settings"
@@ -723,10 +753,14 @@ _export_info() {
         echo "VERSION=${ENSCONCE_VERSION:-}"
         echo "IMAGE=$image"
         echo "PARTS=$(for p in "${EXPORT_PART_NAMES[@]}"; do _part_on "$p" && printf '%s ' "$p"; done | sed 's/ $//')"
+        # every file of the export with its size, so that another computer can
+        # tell a synced export that is complete from one still arriving
+        ( cd "$EXPORT_DIR" && find . -type f ! -name ensconce-export.info ! -path '*/.*' -printf 'FILE=%s %P\n' | LC_ALL=C sort -k2 )
     } > "$EXPORT_DIR/ensconce-export.info"
 }
 
 run_export() {
+    EXPORT_FAILED=()
     EXPORT_DIR="${1:-}"
     EXPORT_ONLY="${2:-}"
 
@@ -771,12 +805,16 @@ run_export() {
     if _part_on nextcloud;  then _export_nextcloud; fi
     if _part_on gdm;        then _export_gdm; fi
     if _part_on ssh;        then _export_ssh; fi
-    if _part_on kiwi;       then _export_kiwi; fi
+    if _part_on kiwi;       then _export_kiwi || true; fi
     if _part_on fonts;      then _export_fonts; fi
     _export_settings
     _export_info
 
     echo ""
+    if [[ ${#EXPORT_FAILED[@]} -gt 0 ]]; then
+        log_error "Export NOT complete: ${EXPORT_FAILED[*]} could not be read — see above"
+        exit 1
+    fi
     log_success "Export complete: $EXPORT_DIR"
     echo ""
     log_info "Next steps:"

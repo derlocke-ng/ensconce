@@ -124,6 +124,40 @@ out="$(env -i PATH="/usr/bin:/bin" STATE="$WORK/drystate" bash -c '
     source "$0/lib/logging.sh"; source "$0/lib/progress.sh"; show_progress_status' "$ROOT" 2>&1)"
 check "--status with nothing done says 0/2" grep -q 'Progress: 0/2 steps completed' <<<"$out"
 
+# ── what a run says when a step fails ──────────────────────────────────────
+# a copy of ensconce with four steps of its own: one, bad (fails while
+# $WORK/broken exists), three, boot (asks for a reboot)
+RUN="$WORK/runcopy"; mkdir -p "$RUN" "$WORK/runcfg" "$WORK/runhome"
+cp -r "$ROOT/lib" "$ROOT/ensconce.sh" "$ROOT/config.example" "$ROOT/kiwi.manifest" "$RUN/"; mkdir "$RUN/steps"
+: > "$WORK/runcfg/settings.sh"; touch "$WORK/broken"
+mk() { printf '#!/bin/bash\n# Step: %s\n# Description: test step %s\nstep_%s() { [[ "$DRY_RUN" == true ]] || echo %s >> "%s/ran"; %s; }\n' "$2" "$2" "$2" "$2" "$WORK" "$3" > "$RUN/steps/$1-$2.sh"; }
+mk 01 one 'return 0'; mk 02 bad "[[ ! -e '$WORK/broken' ]]"; mk 03 three 'return 0'; mk 04 boot 'mark_pending_reboot three; return 42'
+# what the preflight checks look for
+printf '%s\n' '#!/usr/bin/env bash' "echo '{\"deployments\":[{\"container-image-reference\":\"ghcr.io/ublue-os/bluefin-dx:stable\"}]}'" > "$STUB/rpm-ostree"
+for c in flatpak curl; do printf '#!/usr/bin/env bash\nexit 0\n' > "$STUB/$c"; done
+chmod +x "$STUB"/*
+run() {
+    env -i HOME="$WORK/runhome" XDG_STATE_HOME="$WORK/runstate" ENSCONCE_CONFIG="$WORK/runcfg" PATH="$STUB:/usr/bin:/bin" \
+        ENSCONCE_INHIBITED=1 bash "$RUN/ensconce.sh" --yes "$@" < /dev/null > "$WORK/run.out" 2>&1
+}
+ST="$WORK/runstate/ensconce"
+run --only one,bad,three; rc=$?
+check "a step that fails: the run fails" test "$rc" -eq 1
+check "a step that fails: the ones after it still run" grep -qx three "$WORK/ran"
+check "a step that fails: it is named at the end" grep -q 'Failed: bad' "$WORK/run.out"
+check "a step that fails: it is recorded, for the app and --status" grep -qx bad "$ST/failed"
+check "a step that fails: it is not done" bash -c '! grep -qx bad "$1/progress"' _ "$ST"
+run --only one; rc=$?
+check "the parts that worked end with success" test "$rc" -eq 0
+rm "$WORK/broken"; run --only bad; rc=$?
+check "tried again and fixed: not failed any more" test "$rc" -eq 0 -a ! -e "$ST/failed"
+run --only boot; rc=$?
+check "a reboot that is needed is neither success nor failure" test "$rc" -eq 3 -a -f "$ST/pending_reboot"
+run --dry-run --only one; run --only one
+check "a dry run or a single part keeps the note about the reboot" test -f "$ST/pending_reboot"
+rm -rf "$ST"; run --dry-run; rc=$?
+check "a dry run of everything goes on past a reboot, and notes none" test "$rc" -eq 0 -a ! -e "$ST/pending_reboot"
+
 echo
 if [[ $fails -gt 0 ]]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

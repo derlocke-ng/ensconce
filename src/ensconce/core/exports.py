@@ -306,6 +306,28 @@ class Export:
         return [c for p in PARTS if (c := content(self.path, p, conf))]
 
 
+def missing_files(folder: Path) -> list[str]:
+    """Files the export's own list names and that are not here, or not whole:
+    a sync client delivers them in any order. Empty for an export from before
+    2.7.0, which has no such list."""
+    missing = []
+    try:
+        lines = (folder / INFO_FILE).read_text(errors="replace").splitlines()
+    except OSError:
+        return missing
+    for line in lines:
+        if not line.startswith("FILE="):
+            continue
+        size, _, name = line[5:].partition(" ")
+        path = folder / name
+        try:
+            if path.stat().st_size != int(size):
+                missing.append(name)
+        except (OSError, ValueError):
+            missing.append(name)
+    return missing
+
+
 def read_info(folder: Path) -> dict[str, str]:
     info: dict[str, str] = {}
     try:
@@ -431,15 +453,28 @@ def copy_as_config(export: Path, dst: Path, *, link_fonts: bool = False) -> None
             shutil.copytree(old, tmp / name, symlinks=True)
         elif old.is_file():
             shutil.copy2(old, tmp / name)
+    # The old one goes only after the new one is in place: stopped in between,
+    # there was no config at all.
+    old_dst = dst.parent / f".{dst.name}.old"
+    if old_dst.exists() and not dst.exists():
+        os.replace(old_dst, dst)
+    shutil.rmtree(old_dst, ignore_errors=True)
     if dst.exists():
-        shutil.rmtree(dst)
-    os.replace(tmp, dst)
+        os.replace(dst, old_dst)
+    try:
+        os.replace(tmp, dst)
+    except OSError:
+        if old_dst.exists():
+            os.replace(old_dst, dst)
+        raise
+    shutil.rmtree(old_dst, ignore_errors=True)
 
 
 def backup_config(config: Path, state: Path) -> Path | None:
-    """Move the config in use aside, into the state folder. None when there
-    is none."""
-    if not (config / "settings.sh").is_file():
+    """Copy the config in use into the state folder. None when there is none.
+    One without a settings.sh is a config all the same: its lists are lost with
+    it otherwise."""
+    if not config.is_dir() or not any(p.name not in APP_FILES for p in config.iterdir()):
         return None
     target = state / f"config-before-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
     target.parent.mkdir(parents=True, exist_ok=True)

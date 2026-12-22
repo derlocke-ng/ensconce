@@ -322,21 +322,28 @@ class Window(Adw.ApplicationWindow):
         except OSError as exc:
             self.toast(f"Cannot read the export: {exc.strerror or exc}")
             return
-        label = f"{'Try' if dry_run else 'Restore'} from {e.host}"
+        label = f"{'Preview the Restore' if dry_run else 'Restore'} from {e.host}"
 
         def done(rc: int) -> None:
             if dry_run:
                 self.toast(
-                    "Dry run done — the output shows what would change"
+                    "Nothing changed — the output shows what a restore would do"
                     if rc == 0
-                    else "Dry run failed — see the output"
+                    else "The preview failed — see the output"
                 )
                 self.jobs.output_button.set_active(True)
             elif rc == 0:
                 n = len(steps)
                 self.toast(f"Restored {n} part{'s' if n != 1 else ''} from {e.host}")
+            elif rc == cli.REBOOT:
+                self.toast("Restart the computer, then restore the rest")
             else:
-                self.toast("Restore stopped — see the output")
+                failed = [exports.PART[s].title for s in cli.failed_steps(steps) if s in exports.PART]
+                self.toast(
+                    f"Not restored: {', '.join(failed)} — see the output"
+                    if failed
+                    else "Restore stopped — see the output"
+                )
 
         def go(ok: bool = True) -> None:
             if not ok:
@@ -351,7 +358,9 @@ class Window(Adw.ApplicationWindow):
             )
 
         if export_first and not dry_run:
-            self.run_export(self.settings["export_parts"], then=go)
+            # what is about to change is in it, whatever the last export had
+            chosen = set(self.settings["export_parts"] or exports.DEFAULT_PARTS) | set(steps)
+            self.run_export([p.key for p in exports.PARTS if p.key in chosen], then=go)
         else:
             go()
 
